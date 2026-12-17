@@ -4,7 +4,7 @@
 
 AI4Finance is an independent machine learning engineering project that I designed and developed over several years. The system operated in a live trading environment for three years.
 
-Originally developed in a private repository, the project was made public in December 2026 to share its architecture, methodology and implementation examples. The original development history, trained models and live trading configurations remain private.
+Originally developed from 2021 in a private repository, the project was made public in December 2026 to share its architecture, methodology and implementation examples. The original development history, trained models and live trading configurations remain private.
 
 ---
 
