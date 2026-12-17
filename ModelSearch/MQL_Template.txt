@@ -1,0 +1,178 @@
+﻿//+------------------------------------------------------------------+
+//|                                                 NAS-scalp-NN.mq5 |
+//+------------------------------------------------------------------+
+
+#define TRAINING_MODE
+#define NN_LOG_TRANSACTION_PB_EVALUATION
+
+#include <NnExperts.mqh>
+
+double XXXALGNAMEXXXLots=0.1;
+bool skipSimulation=false;
+int agentId=##AGENTID##;
+
+Logger* brierScore;
+
+// ======== BEGIN: Injected Risk Model Defines (decodeNN.py fills these) ========
+#define RISK_TYPE        ##RISK_TYPE##           // 0=fixed, 1=atr
+#define FIXED_TP         ##FIXED_TP##
+#define FIXED_SL         ##FIXED_SL##
+
+#define ATR_PERIOD       ##ATR_PERIOD##
+#define ATR_TF           ##ATR_TF##              // MQL enum literal (e.g., PERIOD_M15)
+#define ATR_TP_MULT      ##ATR_TP_MULT##
+#define ATR_SL_MULT      ##ATR_SL_MULT##
+#define ATR_MIN_POINTS   ##ATR_MIN_POINTS##
+#define ATR_MAX_POINTS   ##ATR_MAX_POINTS##
+// ======== END: Injected Risk Model Defines ===================================
+
+
+// Factory to create the configured risk model
+IRiskModel* CreateRiskModel() {
+  if(RISK_TYPE == 0){
+    return new FixedRiskModel(FIXED_TP, FIXED_SL);
+  }
+  else{
+    return new AtrRiskModel(ATR_PERIOD, ATR_TF, ATR_SL_MULT, ATR_TP_MULT, ATR_MIN_POINTS, ATR_MAX_POINTS);
+  }
+}
+
+
+class NNStrategy : public INnStrategy {
+private:
+   // Strategy-specific members
+   double m_threshold;
+   
+   double CallIndicatorFunction(int functionIndex, ENUM_TIMEFRAMES period, int shift) override {
+      switch (functionIndex) {
+##CASEFUNCTIONS##
+         default: return -1;
+      }
+   }
+public:
+   NNStrategy(Tracer* tracer, Socket* expsocket, IRiskModel* riskModel,int magic= 10000, string name = "##NETID##",int nbIndicators=##NBIND##) : 
+         INnStrategy(name, magic, nbIndicators, riskModel, tracer, expsocket) {
+      
+      m_threshold=0.51;
+   }
+   
+   void Initialize() override {
+##INDPERIODSHIFT##
+   }
+   
+   //0: do nothing ; 1: buy ; 2: sell
+   int GetAction() override {
+      if(skipSimulation){
+         TesterStop();
+		   return 0;
+      }
+
+      //EVENTUAL FILTERS LIKE SPREAD OR HOURS
+
+      datetime tm=TimeCurrent();
+      MqlDateTime now;
+      TimeToStruct(tm,now);	  
+      int year=now.year;
+
+      if(now.hour<4 || now.hour>=22){
+         return EXPERT_ACTION_STAND;
+      }
+
+      double balance=AccountInfoDouble(ACCOUNT_BALANCE);
+
+      ##MINPERFORMANCE##
+      
+      if(startCalculation()){
+         UpdateNnValue();
+         double nnValue=GetLastNnValue();
+         if(nnValue>=m_threshold)
+         {
+            return EXPERT_ACTION_##DIRECTION##; //BUY OR SELL
+         }
+      }
+      return EXPERT_ACTION_STAND;
+   }
+   
+   // Other strategy-specific methods
+};
+
+
+class NNExpert : public CBaseNnExpert {
+private:
+   // Expert-specific parameters
+   
+public:
+   NNExpert(Socket* expsocket) : CBaseNnExpert("##SYMBOL##", MINIMUM_BALANCE,expsocket) {
+      Print("Starting NNExpert constructor");
+      //
+      Print("NNExpert constructor completed");
+   }
+   
+   void InsertStrategies() override {
+      IRiskModel* rmodel = CreateRiskModel();
+      INnStrategy* NNStrategy=new NNStrategy(m_tracer,m_socket,rmodel);
+      AddStrategy(NNStrategy,XXXALGNAMEXXXLots);
+   }
+
+};
+
+// Global variables
+CBaseNnExpert* SymbolExpert;
+
+Context context("nnmql_##SYMBOL##_##NETID##");
+Socket* g_socket = NULL; // Declare the global socket as a pointer
+
+//+------------------------------------------------------------------+
+//| Expert initialization function                                   |
+//+------------------------------------------------------------------+
+int OnInit()
+{
+//---
+   brierScore=new Logger("brierScore_##NETID##.csv");
+   brierScore.write("ticket,nnValue");
+   g_socket = new Socket(context, ZMQ_REQ);
+   SymbolExpert=new NNExpert(g_socket);
+   SymbolExpert.setPort(##PORT##+agentId);
+   SymbolExpert.Initialize();
+   
+//---
+   return(INIT_SUCCEEDED);
+}
+//+------------------------------------------------------------------+
+//| Expert deinitialization function                                 |
+//+------------------------------------------------------------------+
+void OnDeinit(const int reason)
+{
+   delete(brierScore);
+   delete(SymbolExpert);
+   if(g_socket != NULL)
+   {
+      delete(g_socket);
+      g_socket = NULL;
+   }
+}
+ 
+void  OnTesterDeinit()
+{
+   delete(brierScore);
+   delete(SymbolExpert);
+   if(g_socket != NULL)
+   {
+      delete(g_socket);
+      g_socket = NULL;
+   }
+}
+  
+//+------------------------------------------------------------------+
+//| Expert tick function                                             |
+//+------------------------------------------------------------------+
+void OnTick()
+  {
+//---
+   SymbolExpert.OnTick();
+     
+ }
+	 
+
+
+//+------------------------------------------------------------------+

@@ -1,0 +1,3 @@
+python initGenerations.py
+python initGenerationsKbest.py
+python initGenerationsHybrid.py
